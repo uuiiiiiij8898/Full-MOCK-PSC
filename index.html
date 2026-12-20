@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>S Ghosh Academy — OMR Checker</title>
+  <style>
+    :root {
+      --bg: #f6f7fb;
+      --card: #ffffff;
+      --ink: #141824;
+      --muted: #5b6478;
+      --accent: #0f4c81;
+      --border: #dce2ee;
+      --ok: #137333;
+      --err: #c5221f;
+    }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--ink); padding: 16px; }
+    .wrap { max-width: 920px; margin: 0 auto; }
+    .card {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 12px; padding: 18px; margin-bottom: 14px;
+    }
+    h1 { margin: 0 0 4px; font-size: 20px; }
+    .sub { color: var(--muted); font-size: 13px; margin: 0; }
+    .grid-form {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 10px; margin-top: 12px;
+    }
+    label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+    input, select, button {
+      width: 100%; padding: 10px 12px; border-radius: 8px;
+      border: 1px solid var(--border); font-size: 14px;
+    }
+    button {
+      background: var(--accent); color: #fff; border: none;
+      font-weight: 600; cursor: pointer;
+    }
+    button.secondary { background: #eef2f7; color: var(--ink); border: 1px solid var(--border); }
+    button:disabled { opacity: 0.6; cursor: not-allowed; }
+    .row-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+    .row-actions button { width: auto; flex: 1 1 160px; }
+    .preview-wrap { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
+    canvas, img { width: 100%; border-radius: 8px; border: 1px solid var(--border); background: #fff; }
+    .omr-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px; }
+    .q-row {
+      display: flex; align-items: center; justify-content: space-between;
+      border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; background: #fafbfd;
+    }
+    .q-num { font-size: 12px; font-weight: 700; min-width: 36px; }
+    .opts { display: flex; gap: 4px; }
+    .opt {
+      width: 30px; height: 30px; padding: 0; border-radius: 50%;
+      border: 1px solid var(--border); background: #fff; color: var(--ink); font-size: 12px;
+    }
+    .opt.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+    .clr { width: auto; padding: 0 7px; height: 30px; border-radius: 6px; font-size: 11px; }
+    .status { font-size: 13px; margin-top: 8px; color: var(--muted); }
+    .result-box {
+      display: none; border-left: 4px solid var(--ok); background: #f2fbf5;
+      padding: 14px; border-radius: 8px; margin-top: 12px;
+    }
+    .err-text { color: var(--err); }
+    @media (max-width: 640px) { .preview-wrap { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <h1>S Ghosh Academy — OMR Checker</h1>
+      <p class="sub">Photo Scan (Auto) + Manual Tap Edit • WBPSC Clerkship Mock Test</p>
+
+      <div class="grid-form">
+        <div>
+          <label for="examId">Exam ID</label>
+          <input id="examId" value="CLERK_2026_SET_A" />
+        </div>
+        <div>
+          <label for="setCode">Set</label>
+          <select id="setCode">
+            <option value="A" selected>Set A</option>
+            <option value="B">Set B</option>
+            <option value="C">Set C</option>
+          </select>
+        </div>
+        <div>
+          <label for="mobile">Mobile Number (10 digits)</label>
+          <input id="mobile" type="tel" maxlength="10" placeholder="98XXXXXXXX" />
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <strong>১. OMR Sheet Photo Scan (Optional)</strong>
+      <div class="row-actions">
+        <input id="photoInput" type="file" accept="image/*" capture="environment" />
+        <button id="scanBtn" class="secondary" type="button" disabled>Auto-Scan Bubbles</button>
+      </div>
+      <div id="scanStatus" class="status">OpenCV.js লোড হচ্ছে...</div>
+      <div class="preview-wrap">
+        <img id="previewImg" alt="Uploaded OMR preview" style="display:none;" />
+        <canvas id="procCanvas" style="display:none;"></canvas>
+      </div>
+    </div>
+
+    <div class="card">
+      <strong>২. Manual Select / Edit (001–100)</strong>
+      <div class="row-actions">
+        <button id="clearAllBtn" class="secondary" type="button">Clear All</button>
+        <button id="submitBtn" type="button">Submit & Check Score</button>
+      </div>
+      <div id="submitStatus" class="status"></div>
+      <div id="resultBox" class="result-box"></div>
+      <div id="omrGrid" class="omr-list" style="margin-top:12px;"></div>
+    </div>
+  </div>
+
+  <script async src="https://docs.opencv.org/4.x/opencv.js" onload="onCvReady()"></script>
+  <script>
+    const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbx9m_3HoGIHyF5LLr6S7TBEK2YGPrpfhedS78zZ0nGycQTZPcQ21XF9G9YkNpCW1Iv8mw/exec';
+    const TOTAL_Q = 100;
+    const CHOICES = ['A', 'B', 'C', 'D'];
+    const answers = Array(TOTAL_Q).fill('');
+    let cvReady = false;
+
+    function onCvReady() {
+      if (window.cv && cv.Mat) {
+        cvReady = true;
+        document.getElementById('scanStatus').textContent = 'Ready: OMR ছবি তুলুন বা আপলোড করুন, অথবা নিচে সরাসরি ট্যাপ করুন।';
+        if (document.getElementById('previewImg').src) {
+          document.getElementById('scanBtn').disabled = false;
+        }
+      }
+    }
+
+    function renderGrid() {
+      const container = document.getElementById('omrGrid');
+      container.innerHTML = '';
+      for (let i = 0; i < TOTAL_Q; i++) {
+        const row = document.createElement('div');
+        row.className = 'q-row';
+
+        const num = document.createElement('span');
+        num.className = 'q-num';
+        num.textContent = String(i + 1).padStart(3, '0');
+        row.appendChild(num);
+
+        const opts = document.createElement('div');
+        opts.className = 'opts';
+        CHOICES.forEach(ch => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'opt' + (answers[i] === ch ? ' active' : '');
+          btn.textContent = ch;
+          btn.onclick = () => {
+            answers[i] = answers[i] === ch ? '' : ch;
+            renderGrid();
+          };
+          opts.appendChild(btn);
+        });
+
+        const clr = document.createElement('button');
+        clr.type = 'button';
+        clr.className = 'secondary clr';
+        clr.textContent = '×';
+        clr.title = 'Blank';
+        clr.onclick = () => {
+          answers[i] = '';
+          renderGrid();
+        };
+        opts.appendChild(clr);
+
+        row.appendChild(opts);
+        container.appendChild(row);
+      }
+    }
+
+    document.getElementById('photoInput').addEventListener('change', (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      const img = document.getElementById('previewImg');
+      img.src = URL.createObjectURL(file);
+      img.style.display = 'block';
+      document.getElementById('scanBtn').disabled = !cvReady;
+      document.getElementById('scanStatus').textContent = 'ছবি লোড হয়েছে। Auto-Scan চাপুন বা ম্যানুয়ালি মিলিয়ে নিন।';
+    });
+
+    // Green-channel thresholding supports both red-tinted and standard B&W OMR sheets
+    document.getElementById('scanBtn').addEventListener('click', () => {
+      if (!cvReady) return;
+      const img = document.getElementById('previewImg');
+      const canvas = document.getElementById('procCanvas');
+      canvas.style.display = 'block';
+      canvas.width = 900;
+      canvas.height = 1200;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+
+      let src = cv.imread(canvas);
+      let rgba = new cv.Mat();
+      cv.cvtColor(src, rgba, cv.COLOR_RGBA2RGB);
+      let channels = new cv.MatVector();
+      cv.split(rgba, channels);
+      let gray = channels.get(1);
+      let bw = new cv.Mat();
+      cv.adaptiveThreshold(gray, bw, 255, cv.ADAPTIVE_THRESH_GAUSSIAN_C, cv.THRESH_BINARY_INV, 31, 10);
+
+      const cols = [
+        { startX: 0.14, endX: 0.34, qStart: 0 },
+        { startX: 0.38, endX: 0.58, qStart: 25 },
+        { startX: 0.62, endX: 0.82, qStart: 50 },
+        { startX: 0.80, endX: 0.96, qStart: 75 }
+      ];
+      let detectedCount = 0;
+
+      cols.forEach(col => {
+        const y0 = Math.floor(canvas.height * 0.16);
+        const y1 = Math.floor(canvas.height * 0.88);
+        const rowH = (y1 - y0) / 25;
+        for (let r = 0; r < 25; r++) {
+          const qIdx = col.qStart + r;
+          if (qIdx >= TOTAL_Q) break;
+          let bestChoice = '';
+          let bestRatio = 0;
+          CHOICES.forEach((ch, cIdx) => {
+            const x0 = Math.floor(canvas.width * (col.startX + cIdx * ((col.endX - col.startX) / 4)));
+            const w = Math.max(8, Math.floor(canvas.width * ((col.endX - col.startX) / 4) * 0.7));
+            const y = Math.floor(y0 + r * rowH + rowH * 0.15);
+            const h = Math.max(8, Math.floor(rowH * 0.7));
+            const rect = new cv.Rect(x0, y, Math.min(w, bw.cols - x0 - 1), Math.min(h, bw.rows - y - 1));
+            if (rect.width <= 2 || rect.height <= 2) return;
+            const roi = bw.roi(rect);
+            const nonZero = cv.countNonZero(roi);
+            const ratio = nonZero / (rect.width * rect.height);
+            roi.delete();
+            if (ratio > bestRatio) {
+              bestRatio = ratio;
+              bestChoice = ch;
+            }
+          });
+          if (bestRatio > 0.38) {
+            answers[qIdx] = bestChoice;
+            detectedCount++;
+          }
+        }
+      });
+
+      cv.imshow(canvas, bw);
+      src.delete(); rgba.delete(); channels.delete(); bw.delete();
+      renderGrid();
+      document.getElementById('scanStatus').textContent =
+        `Auto-Scan সম্পন্ন (${detectedCount}/100 বাবল ধরা পড়েছে)। ভুল থাকলে নিচে ট্যাপ করে ঠিক করে নাও।`;
+    });
+
+    document.getElementById('clearAllBtn').addEventListener('click', () => {
+      answers.fill('');
+      renderGrid();
+    });
+
+    document.getElementById('submitBtn').addEventListener('click', async () => {
+      const examId = document.getElementById('examId').value.trim();
+      const setCode = document.getElementById('setCode').value;
+      const mobile = document.getElementById('mobile').value.replace(/\D/g, '').slice(-10);
+      const statusEl = document.getElementById('submitStatus');
+      const box = document.getElementById('resultBox');
+      box.style.display = 'none';
+
+      if (!SCRIPT_URL.startsWith('https://')) {
+        statusEl.innerHTML = '<span class="err-text">SCRIPT_URL আগে বসানো হয়নি।</span>';
+        return;
+      }
+      if (mobile.length !== 10) {
+        statusEl.innerHTML = '<span class="err-text">সঠিক ১০ সংখ্যার মোবাইল নম্বর দাও।</span>';
+        return;
+      }
+
+      const btn = document.getElementById('submitBtn');
+      btn.disabled = true;
+      statusEl.textContent = 'সাবমিট হচ্ছে...';
+
+      try {
+        const res = await fetch(SCRIPT_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({ exam_id: examId, set_code: setCode, mobile, answers })
+        });
+        const data = await res.json();
+        if (!data.ok) throw new Error(data.error || 'Submission failed');
+
+        const r = data.result;
+        box.style.display = 'block';
+        box.innerHTML = `
+          <strong>${data.duplicate ? 'আগের এন্ট্রি লক করা আছে (Duplicate Locked)' : 'রেজাল্ট সেভ হয়েছে'}</strong><br/>
+          Score: <b>${r.score}</b> | Correct: <b>${r.correct}</b> | Wrong: <b>${r.wrong}</b> | Blank: <b>${r.blank}</b>
+        `;
+        statusEl.textContent = '';
+      } catch (err) {
+        statusEl.innerHTML = `<span class="err-text">${err.message}</span>`;
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    renderGrid();
+  </script>
+</body>
+</html>
